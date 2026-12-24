@@ -21,14 +21,12 @@ PORT = int(os.getenv("PORT", "8000"))
 WEBHOOK_PATH = "/webhook"
 
 # Порядок важен: первый инстанс, который ответил ссылкой на видео, побеждает.
-# Первые два проверены 24.12.2026 (отвечают без авторизации). Последние два
-# сейчас требуют JWT (Turnstile), поэтому будут быстро пропущены; оставлены
-# как запасные — список живых инстансов: https://instances.cobalt.best
+# Оба проверены 24.12.2026: работают без авторизации (YouTube и TikTok).
+# Остальные публичные инстансы сейчас требуют Turnstile/JWT, поэтому в запасной
+# список не входят. Актуальный список: https://cobalt.directory
 FALLBACK_INSTANCES = (
     "https://rue-cobalt.xenon.zone",
     "https://cobaltapi.cjs.nz",
-    "https://cobalt-api.wbreiler.com",
-    "https://cobalt-alpha.canine.tools",
 )
 COBALT_API_KEY = os.getenv("COBALT_API_KEY", "").strip()
 COBALT_TIMEOUT = aiohttp.ClientTimeout(total=45)
@@ -64,8 +62,10 @@ def _friendly_error(code: str) -> str:
         return "Серверы Cobalt перегружены. Попробуй ещё раз через минуту."
     if "too_long" in c or "too_large" in c:
         return "Видео слишком длинное или большое для отправки в Telegram."
+    if "api.auth" in c:
+        return "Публичные серверы Cobalt требуют ключ доступа. Укажи свой инстанс в COBALT_API_URL или ключ в COBALT_API_KEY."
     if "login" in c or "auth" in c or "turnstile" in c:
-        return "Сервер Cobalt сейчас не может получить видео (нужна авторизация). Попробуй позже."
+        return "YouTube не отдаёт видео серверу Cobalt без входа. Попробуй ещё раз через минуту или пришли другую ссылку."
     if any(x in c for x in CONTENT_ERRORS):
         return "Видео недоступно: возможно, оно приватное, удалённое или заблокировано в регионе."
     return "Не получилось скачать видео. Возможно, ссылка не поддерживается или серверы Cobalt недоступны."
@@ -185,15 +185,18 @@ async def health(_: web.Request) -> web.Response:
 
 
 def webhook_base_url() -> str:
-    """WEBHOOK_URL из env; на Render/Koyeb — авто-подстановка их собственных env-переменных."""
-    koyeb = os.getenv("KOYEB_PUBLIC_DOMAIN", "").strip().rstrip("/")
-    if koyeb and not koyeb.startswith("https://"):
-        koyeb = f"https://{koyeb}"
-    raw = os.getenv("WEBHOOK_URL") or os.getenv("RENDER_EXTERNAL_URL") or koyeb
-    base = (raw or "").strip().rstrip("/")
-    if not base.startswith("https://"):
-        raise SystemExit("Не задан WEBHOOK_URL. Пример: https://my-bot.onrender.com")
-    return base
+    """WEBHOOK_URL из env; на Render/Railway/Koyeb — подстановка их собственных env-переменных."""
+    raw = (
+        os.getenv("WEBHOOK_URL", "").strip()
+        or os.getenv("RENDER_EXTERNAL_URL", "").strip()
+        or os.getenv("RAILWAY_PUBLIC_DOMAIN", "").strip()
+        or os.getenv("KOYEB_PUBLIC_DOMAIN", "").strip()
+    ).rstrip("/")
+    if raw and "://" not in raw:
+        raw = f"https://{raw}"
+    if not raw.startswith("https://"):
+        raise SystemExit("Не задан WEBHOOK_URL. Пример: https://my-bot.up.railway.app")
+    return raw
 
 
 def webhook_secret() -> str:
