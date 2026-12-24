@@ -40,7 +40,8 @@ class FriendlyErrorTest(unittest.TestCase):
     def test_messages(self) -> None:
         self.assertIn("перегружены", _friendly_error("error.api.rate_limit.exceeded"))
         self.assertIn("недоступно", _friendly_error("error.api.content.video.unavailable"))
-        self.assertIn("авторизация", _friendly_error("error.api.youtube.login"))
+        self.assertIn("без входа", _friendly_error("error.api.youtube.login"))
+        self.assertIn("ключ доступа", _friendly_error("error.api.auth.jwt.missing"))
         self.assertIn("Не получилось", _friendly_error(""))
 
 
@@ -48,9 +49,10 @@ class InstancesTest(unittest.TestCase):
     def test_env_goes_first_and_deduplicates(self) -> None:
         with patch.dict(os.environ, {"COBALT_API_URL": "https://own.example.com/, https://rue-cobalt.xenon.zone"}):
             urls = cobalt_instances()
-        self.assertEqual(urls[0], "https://own.example.com")
-        self.assertEqual(urls.count("https://rue-cobalt.xenon.zone"), 1)
-        self.assertGreaterEqual(len(urls), 4)
+        self.assertEqual(
+            urls,
+            ["https://own.example.com", "https://rue-cobalt.xenon.zone", "https://cobaltapi.cjs.nz"],
+        )
 
 
 def fake_message(text: str) -> tuple[MagicMock, MagicMock]:
@@ -101,6 +103,10 @@ class WebhookUrlTest(unittest.TestCase):
             self.assertEqual(webhook_base_url(), "https://r.onrender.com")
         with patch.dict(os.environ, {"KOYEB_PUBLIC_DOMAIN": "bot-myorg.koyeb.app"}, clear=True):
             self.assertEqual(webhook_base_url(), "https://bot-myorg.koyeb.app")
+        with patch.dict(os.environ, {"RAILWAY_PUBLIC_DOMAIN": "tg-video-bot-production.up.railway.app"}, clear=True):
+            self.assertEqual(webhook_base_url(), "https://tg-video-bot-production.up.railway.app")
+        with patch.dict(os.environ, {"KOYEB_PUBLIC_DOMAIN": "bot-myorg.koyeb.app", "RAILWAY_PUBLIC_DOMAIN": "bot.up.railway.app"}, clear=True):
+            self.assertEqual(webhook_base_url(), "https://bot.up.railway.app")
         with patch.dict(os.environ, {}, clear=True):
             with self.assertRaises(SystemExit):
                 webhook_base_url()
